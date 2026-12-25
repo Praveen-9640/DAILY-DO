@@ -201,19 +201,19 @@ export default function AuthPage() {
         animate={{ opacity: 1, y: 0 }}
         className="glass-card"
         style={{
-          maxWidth: 440,
+          maxWidth: 400,
           width: '100%',
-          padding: '34px 30px',
+          padding: '26px 24px',
         }}
       >
         {/* Brand Header */}
-        <div style={{ textAlign: 'center', marginBottom: 24 }}>
+        <div style={{ textAlign: 'center', marginBottom: 18 }}>
           <div
             style={{
-              width: 56,
-              height: 56,
-              margin: '0 auto 14px',
-              borderRadius: 16,
+              width: 48,
+              height: 48,
+              margin: '0 auto 10px',
+              borderRadius: 14,
               background: 'var(--accent-gradient)',
               display: 'flex',
               alignItems: 'center',
@@ -221,9 +221,9 @@ export default function AuthPage() {
               boxShadow: 'var(--accent-glow)',
             }}
           >
-            <Sparkles size={26} color="#fff" />
+            <Sparkles size={22} color="#fff" />
           </div>
-          <h1 className="font-display" style={{ fontSize: '1.65rem', fontWeight: 800 }}>
+          <h1 className="font-display" style={{ fontSize: '1.5rem', fontWeight: 800 }}>
             DAILYDO
           </h1>
           <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>

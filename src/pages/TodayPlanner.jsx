@@ -150,14 +150,14 @@ export default function TodayPlanner() {
   const incompleteTodayCount = state.normalTasks.filter((t) => !t.completed && (!t.dueDate || t.dueDate <= today)).length;
 
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <ConfettiBurst active={showConfetti} />
 
       {/* Header & Progress */}
-      <div className="glass-card" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+      <div className="glass-card" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
-            <h1 className="font-display" style={{ fontSize: '1.75rem', fontWeight: 800 }}>
+            <h1 className="font-display" style={{ fontSize: '1.5rem', fontWeight: 800 }}>
               Today&apos;s Planner
             </h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
@@ -276,9 +276,9 @@ export default function TodayPlanner() {
       </div>
 
       {/* Two Column Layout: Daily Recurring + Normal Tasks */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 22, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16, alignItems: 'start' }}>
         {/* A. Daily Recurring Tasks */}
-        <section className="glass-card" style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <section className="glass-card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <h2 className="font-display" style={{ fontSize: '1.2rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
               <Repeat size={18} color="var(--accent-secondary)" /> Daily Recurring Tasks
@@ -407,7 +407,7 @@ export default function TodayPlanner() {
         </section>
 
         {/* B. Normal One-Time Tasks */}
-        <section className="glass-card" style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <section className="glass-card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <h2 className="font-display" style={{ fontSize: '1.2rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
               <CheckSquare size={18} color="var(--accent-primary)" /> Normal Tasks

@@ -79,7 +79,7 @@ export default function Dashboard() {
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35 }}
-      style={{ display: 'flex', flexDirection: 'column', gap: 22 }}
+      style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
     >
       <ConfettiBurst active={showConfetti} />
 
@@ -87,25 +87,25 @@ export default function Dashboard() {
       <div
         className="glass-card"
         style={{
-          padding: '26px 28px',
+          padding: '18px 22px',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 24,
+          gap: 18,
           position: 'relative',
           overflow: 'hidden',
         }}
       >
         <DashboardSkyAccent />
-        <div style={{ maxWidth: 560, position: 'relative', zIndex: 1 }}>
-          <div style={{ fontSize: '0.84rem', color: 'var(--accent-secondary)', fontWeight: 600, marginBottom: 6 }}>
+        <div style={{ maxWidth: 540, position: 'relative', zIndex: 1 }}>
+          <div style={{ fontSize: '0.8rem', color: 'var(--accent-secondary)', fontWeight: 600, marginBottom: 4 }}>
             {formatReadableDate(now)}
           </div>
-          <h1 className="font-display" style={{ fontSize: 'clamp(1.65rem, 3vw, 2.25rem)', fontWeight: 800, marginBottom: 8 }}>
+          <h1 className="font-display" style={{ fontSize: 'clamp(1.4rem, 2.5vw, 1.9rem)', fontWeight: 800, marginBottom: 6 }}>
             {getGreeting()}, {state.userName} ✨
           </h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.96rem', marginBottom: 18 }}>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: 12 }}>
             {todayStats.total === 0
               ? 'Your canvas is fresh today. Add a task or open a diary page.'
               : todayStats.allDone
@@ -139,8 +139,8 @@ export default function Dashboard() {
           </form>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, position: 'relative', zIndex: 1 }}>
-          <CircularProgress percentage={todayStats.percentage} size={132} strokeWidth={10} />
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, position: 'relative', zIndex: 1 }}>
+          <CircularProgress percentage={todayStats.percentage} size={110} strokeWidth={9} />
           <div
             style={{
               display: 'flex',
@@ -164,12 +164,12 @@ export default function Dashboard() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))',
-          gap: 20,
+          gridTemplateColumns: 'repeat(auto-fit, minmax(275px, 1fr))',
+          gap: 15,
         }}
       >
         {/* Today's Tasks Preview */}
-        <section className="glass-card" style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <section className="glass-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h2 className="font-display" style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
               <CheckCircle2 size={18} color="var(--accent-primary)" /> Today&apos;s Tasks
@@ -249,10 +249,10 @@ export default function Dashboard() {
         </section>
 
         {/* Tomorrow's Upcoming Tasks & Mood of the Day */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
           {/* Mood of the Day */}
-          <section className="glass-card" style={{ padding: 22 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <section className="glass-card" style={{ padding: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <h2 className="font-display" style={{ fontSize: '1.15rem', fontWeight: 700 }}>
                 Mood of the Day
               </h2>
@@ -289,8 +289,8 @@ export default function Dashboard() {
           </section>
 
           {/* Tomorrow's Upcoming */}
-          <section className="glass-card" style={{ padding: 22, flex: 1 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <section className="glass-card" style={{ padding: 16, flex: 1 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <h2 className="font-display" style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Clock size={18} color="var(--accent-secondary)" /> Tomorrow&apos;s Plan
               </h2>
@@ -328,8 +328,8 @@ export default function Dashboard() {
         </div>
 
         {/* Daily Habits Preview */}
-        <section className="glass-card" style={{ padding: 22 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <section className="glass-card" style={{ padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <h2 className="font-display" style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
               <Flame size={18} color="#fb923c" /> Daily Habits
             </h2>
@@ -385,8 +385,8 @@ export default function Dashboard() {
         </section>
 
         {/* Recent Diary Entries */}
-        <section className="glass-card" style={{ padding: 22 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <section className="glass-card" style={{ padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <h2 className="font-display" style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
               <BookOpen size={18} color="var(--accent-primary)" /> Recent Diary Pages
             </h2>
@@ -459,8 +459,8 @@ export default function Dashboard() {
         </section>
 
         {/* Calendar Widget + Motivational Quote */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <section className="glass-card" style={{ padding: 20 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
+          <section className="glass-card" style={{ padding: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
               <CalendarIcon size={17} color="var(--accent-secondary)" />
               <h2 className="font-display" style={{ fontSize: '1.05rem', fontWeight: 700 }}>{monthName}</h2>

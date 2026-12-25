@@ -17,7 +17,22 @@ export default function ScrapbookItem({
   const { userId } = useUniverse();
   const [photoUrl, setPhotoUrl] = useState(item.src || null);
   const [photoMissing, setPhotoMissing] = useState(false);
+  const [containerWidth, setContainerWidth] = useState(0);
   const dragState = useRef(null);
+
+  useEffect(() => {
+    const el = containerRef?.current;
+    if (!el) return;
+    const measure = () => setContainerWidth(el.clientWidth || 0);
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const obs = new ResizeObserver(measure);
+      obs.observe(el);
+      return () => obs.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [containerRef]);
 
   useEffect(() => {
     let active = true;
@@ -98,6 +113,9 @@ export default function ScrapbookItem({
   };
 
   const width = item.width || (item.type === 'photo' ? 185 : item.type === 'tape' ? 140 : 72);
+  const effectiveLeft = containerWidth
+    ? Math.max(8, Math.min(item.x, containerWidth - width - 10))
+    : item.x;
 
   return (
     <div
@@ -109,7 +127,7 @@ export default function ScrapbookItem({
       }}
       style={{
         position: 'absolute',
-        left: item.x,
+        left: effectiveLeft,
         top: item.y,
         width,
         transform: `rotate(${item.rotation || 0}deg)`,

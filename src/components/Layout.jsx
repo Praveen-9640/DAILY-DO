@@ -58,25 +58,25 @@ export default function Layout({ children }) {
   const currentTheme = THEMES.find((t) => t.id === state.theme) || THEMES[0];
 
   const SidebarContent = ({ isMobile = false }) => (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: '18px 12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: '14px 10px' }}>
       {/* Brand Header */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: collapsed && !isMobile ? 'center' : 'space-between',
-          padding: '4px 8px 18px',
+          padding: '2px 6px 14px',
           borderBottom: '1px solid var(--border-subtle)',
-          marginBottom: 14,
+          marginBottom: 10,
         }}
       >
         {(!collapsed || isMobile) && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             <div
               style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
+                width: 30,
+                height: 30,
+                borderRadius: 9,
                 background: 'var(--accent-gradient)',
                 display: 'flex',
                 alignItems: 'center',
@@ -84,20 +84,20 @@ export default function Layout({ children }) {
                 boxShadow: 'var(--accent-glow)',
               }}
             >
-              <Sparkles size={18} color="#fff" />
+              <Sparkles size={16} color="#fff" />
             </div>
             <div>
-              <div className="font-display" style={{ fontWeight: 800, fontSize: '1.05rem', lineHeight: 1.1 }}>
+              <div className="font-display" style={{ fontWeight: 800, fontSize: '0.98rem', lineHeight: 1.1 }}>
                 DAILYDO
               </div>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Personal Universe</div>
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Personal Universe</div>
             </div>
           </div>
         )}
 
         {isMobile ? (
           <button type="button" className="btn-ghost" onClick={() => setMobileOpen(false)} aria-label="Close menu">
-            <X size={20} />
+            <X size={18} />
           </button>
         ) : (
           <button
@@ -105,15 +105,15 @@ export default function Layout({ children }) {
             className="btn-ghost"
             onClick={() => setCollapsed((c) => !c)}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            style={{ padding: 6 }}
+            style={{ padding: 5 }}
           >
-            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
         )}
       </div>
 
       {/* Navigation Links */}
-      <nav style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, overflowY: 'auto' }}>
+      <nav style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, overflowY: 'auto' }}>
         {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
           const isActive = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
           return (
@@ -125,11 +125,11 @@ export default function Layout({ children }) {
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 12,
-                padding: collapsed && !isMobile ? '11px' : '10px 12px',
+                gap: 10,
+                padding: collapsed && !isMobile ? '9px' : '8px 10px',
                 justifyContent: collapsed && !isMobile ? 'center' : 'flex-start',
-                borderRadius: 12,
-                fontSize: '0.9rem',
+                borderRadius: 10,
+                fontSize: '0.86rem',
                 fontWeight: isActive ? 600 : 500,
                 color: isActive ? '#ffffff' : 'var(--text-secondary)',
                 background: isActive ? 'var(--accent-gradient)' : 'transparent',
@@ -137,7 +137,7 @@ export default function Layout({ children }) {
                 transition: 'all 0.2s ease',
               }}
             >
-              <Icon size={18} style={{ flexShrink: 0 }} />
+              <Icon size={16} style={{ flexShrink: 0 }} />
               {(!collapsed || isMobile) && <span>{label}</span>}
             </NavLink>
           );
@@ -234,7 +234,7 @@ export default function Layout({ children }) {
       <aside
         className="desktop-sidebar"
         style={{
-          width: collapsed ? 76 : 248,
+          width: collapsed ? 64 : 212,
           flexShrink: 0,
           background: 'var(--bg-surface)',
           backdropFilter: 'blur(20px)',
@@ -292,7 +292,7 @@ export default function Layout({ children }) {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '14px 24px',
+            padding: '10px 20px',
             borderBottom: '1px solid var(--border-subtle)',
             background: 'var(--bg-surface)',
             backdropFilter: 'blur(14px)',
@@ -363,9 +363,9 @@ export default function Layout({ children }) {
               type="button"
               className="btn-secondary"
               onClick={() => setThemeMenuOpen((o) => !o)}
-              style={{ padding: '7px 13px', fontSize: '0.82rem' }}
+              style={{ padding: '5px 11px', fontSize: '0.78rem' }}
             >
-              <Palette size={15} color="var(--accent-primary)" />
+              <Palette size={14} color="var(--accent-primary)" />
               <span>{currentTheme.name}</span>
             </button>
 
@@ -380,9 +380,10 @@ export default function Layout({ children }) {
                     position: 'absolute',
                     right: 0,
                     top: 'calc(100% + 8px)',
-                    width: 220,
+                    width: 210,
                     padding: 8,
                     zIndex: 200,
+                    background: 'var(--bg-surface-solid)',
                   }}
                 >
                   {THEMES.map((t) => (
@@ -426,7 +427,7 @@ export default function Layout({ children }) {
           </div>
         </header>
 
-        <main style={{ flex: 1, padding: '24px', maxWidth: 1320, width: '100%', margin: '0 auto' }}>
+        <main style={{ flex: 1, padding: '16px 20px', maxWidth: 1380, width: '100%', margin: '0 auto' }}>
           {children}
         </main>
       </div>
