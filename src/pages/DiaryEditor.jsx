@@ -34,7 +34,7 @@ export default function DiaryEditor() {
   const { notebookId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { state, lastSaveOk, reportStorageError, createEntry, updateEntry, deleteEntry } = useUniverse();
+  const { state, userId, lastSaveOk, reportStorageError, createEntry, updateEntry, deleteEntry } = useUniverse();
 
   const notebook = state.notebooks.find((n) => n.id === notebookId);
   const notebookEntries = state.entries.filter((e) => e.notebookId === notebookId);
@@ -187,7 +187,7 @@ export default function DiaryEditor() {
     try {
       const compressedBlob = await compressImageFile(file);
       const photoId = `photo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const saveRes = await savePhotoToDb(photoId, compressedBlob);
+      const saveRes = await savePhotoToDb(photoId, compressedBlob, userId);
       if (!saveRes.ok) {
         const msg = saveRes.isQuota
           ? 'Not enough browser storage space to save this photo. Try exporting a backup and removing old photos.'
@@ -229,7 +229,7 @@ export default function DiaryEditor() {
     pushUndoSnapshot();
     const target = (activeEntry.decorations || []).find((d) => d.id === decId);
     if (target && target.type === 'photo' && target.photoId) {
-      deletePhotoFromDb(target.photoId);
+      deletePhotoFromDb(target.photoId, userId);
     }
     const next = (activeEntry.decorations || []).filter((d) => d.id !== decId);
     updateEntry(activeEntry.id, { decorations: next });
@@ -277,7 +277,7 @@ export default function DiaryEditor() {
       </div>
 
       {/* Main Workspace */}
-      <div style={{ display: 'grid', gridTemplateColumns: studioOpen ? '240px 1fr 270px' : '240px 1fr', gap: 16, alignItems: 'start' }} className="diary-grid">
+      <div style={{ display: 'grid', gridTemplateColumns: studioOpen ? '195px minmax(0, 1fr) 230px' : '195px minmax(0, 1fr)', gap: 14, alignItems: 'start' }} className="diary-grid">
         {/* Left: Pages List */}
         <aside className="glass-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '76vh', overflowY: 'auto' }}>
           <div style={{ position: 'relative' }}>
@@ -357,9 +357,10 @@ export default function DiaryEditor() {
             onClick={() => setSelectedDecId(null)}
             className={activePaper.className}
             style={{
-              borderRadius: 20,
-              padding: activePaper.id === 'lined' ? '28px 30px 28px 54px' : '28px 30px',
-              minHeight: 600,
+              borderRadius: 16,
+              padding: activePaper.id === 'lined' ? '22px 24px 22px 50px' : '22px 24px',
+              minHeight: 520,
+              minWidth: 0,
               position: 'relative',
               overflow: 'hidden',
               transition: 'padding 0.2s ease',

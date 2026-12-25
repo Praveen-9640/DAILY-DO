@@ -33,10 +33,10 @@ export default function MyDiaries() {
   };
 
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-      <div className="glass-card" style={{ padding: 24, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="glass-card" style={{ padding: '18px 20px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 14 }}>
         <div>
-          <h1 className="font-display" style={{ fontSize: '1.75rem', fontWeight: 800 }}>
+          <h1 className="font-display" style={{ fontSize: '1.5rem', fontWeight: 800 }}>
             My Diaries &amp; Notebooks
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
@@ -73,8 +73,8 @@ export default function MyDiaries() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-            gap: 24,
+            gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
+            gap: 18,
           }}
         >
           {state.notebooks.map((nb) => {

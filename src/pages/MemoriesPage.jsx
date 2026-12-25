@@ -7,13 +7,13 @@ import { MOODS } from '../data/catalog';
 import { formatShortDate } from '../utils/dateUtils';
 import { getPhotoRenderUrl } from '../utils/photoDb';
 
-function MemoryPhotoCard({ photo, entryTitle, dateKey, onOpen }) {
+function MemoryPhotoCard({ photo, userId, entryTitle, dateKey, onOpen }) {
   const [url, setUrl] = useState(null);
   useEffect(() => {
     let active = true;
     let objectUrlToRevoke = null;
     if (photo.photoId) {
-      getPhotoRenderUrl(photo.photoId).then((res) => {
+      getPhotoRenderUrl(photo.photoId, userId).then((res) => {
         if (!active) {
           if (res?.isObjectUrl && res.url) URL.revokeObjectURL(res.url);
           return;
@@ -30,7 +30,7 @@ function MemoryPhotoCard({ photo, entryTitle, dateKey, onOpen }) {
         URL.revokeObjectURL(objectUrlToRevoke);
       }
     };
-  }, [photo.photoId]);
+  }, [photo.photoId, userId]);
 
   if (!url) return null;
 
@@ -58,7 +58,7 @@ function MemoryPhotoCard({ photo, entryTitle, dateKey, onOpen }) {
 }
 
 export default function MemoriesPage() {
-  const { state } = useUniverse();
+  const { state, userId } = useUniverse();
   const navigate = useNavigate();
   const [dateFilter, setDateFilter] = useState('');
 
@@ -80,10 +80,10 @@ export default function MemoriesPage() {
     .sort((a, b) => b[0].localeCompare(a[0]));
 
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-      <div className="glass-card" style={{ padding: 24, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="glass-card" style={{ padding: '18px 20px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 14 }}>
         <div>
-          <h1 className="font-display" style={{ fontSize: '1.75rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 10 }}>
+          <h1 className="font-display" style={{ fontSize: '1.5rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 10 }}>
             <Camera size={24} color="var(--accent-secondary)" /> Memories
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
@@ -113,6 +113,7 @@ export default function MemoriesPage() {
               <MemoryPhotoCard
                 key={dec.id}
                 photo={dec}
+                userId={userId}
                 entryTitle={entry.title}
                 dateKey={entry.dateKey}
                 onOpen={() => navigate(`/diaries/${entry.notebookId}?entry=${entry.id}`)}

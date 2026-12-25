@@ -1,10 +1,13 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Sparkles } from 'lucide-react';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { UniverseProvider, useUniverse } from './context/UniverseContext';
 import AmbientUniverse from './components/AmbientUniverse';
 import StorageAlertBanner from './components/StorageAlertBanner';
 import WelcomeExperience from './components/WelcomeExperience';
 import Layout from './components/Layout';
+import AuthPage from './pages/AuthPage';
 import Dashboard from './pages/Dashboard';
 import MyDiaries from './pages/MyDiaries';
 import DiaryEditor from './pages/DiaryEditor';
@@ -42,14 +45,65 @@ function AppRoutes() {
   );
 }
 
+function AuthenticatedShell() {
+  const { user, loading, recoveryMode } = useAuth();
+
+  if (loading) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 14,
+          position: 'relative',
+          zIndex: 1,
+        }}
+      >
+        <div
+          style={{
+            width: 54,
+            height: 54,
+            borderRadius: 16,
+            background: 'var(--accent-gradient)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: 'var(--accent-glow)',
+          }}
+        >
+          <Sparkles size={26} color="#fff" />
+        </div>
+        <p className="font-display" style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
+          Entering your universe...
+        </p>
+      </div>
+    );
+  }
+
+  if (!user || recoveryMode) {
+    return <AuthPage />;
+  }
+
+  const defaultDisplayName = user.user_metadata?.display_name || 'Traveler';
+
+  return (
+    <UniverseProvider key={user.id} userId={user.id} defaultDisplayName={defaultDisplayName}>
+      <StorageAlertBanner />
+      <AppRoutes />
+    </UniverseProvider>
+  );
+}
+
 export default function App() {
   return (
-    <UniverseProvider>
+    <AuthProvider>
       <BrowserRouter>
         <AmbientUniverse />
-        <StorageAlertBanner />
-        <AppRoutes />
+        <AuthenticatedShell />
       </BrowserRouter>
-    </UniverseProvider>
+    </AuthProvider>
   );
 }

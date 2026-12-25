@@ -17,7 +17,12 @@ import {
   X,
   Palette,
   Sparkles,
+  LogOut,
+  Cloud,
+  CloudOff,
+  RefreshCw,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useUniverse } from '../context/UniverseContext';
 import { THEMES } from '../data/catalog';
 
@@ -34,7 +39,17 @@ const NAV_ITEMS = [
 ];
 
 export default function Layout({ children }) {
-  const { state, setTheme, todayStats } = useUniverse();
+  const { user, signOut } = useAuth();
+  const { state, setTheme, todayStats, syncStatus, pendingSyncCount, syncNow, flushBeforeSignOut } = useUniverse();
+
+  const handleSignOut = async () => {
+    try {
+      await flushBeforeSignOut();
+    } catch {
+      // pending ops remain safely in per-user localStorage queue
+    }
+    await signOut();
+  };
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
@@ -43,25 +58,25 @@ export default function Layout({ children }) {
   const currentTheme = THEMES.find((t) => t.id === state.theme) || THEMES[0];
 
   const SidebarContent = ({ isMobile = false }) => (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: '18px 12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: '14px 10px' }}>
       {/* Brand Header */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: collapsed && !isMobile ? 'center' : 'space-between',
-          padding: '4px 8px 18px',
+          padding: '2px 6px 14px',
           borderBottom: '1px solid var(--border-subtle)',
-          marginBottom: 14,
+          marginBottom: 10,
         }}
       >
         {(!collapsed || isMobile) && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             <div
               style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
+                width: 30,
+                height: 30,
+                borderRadius: 9,
                 background: 'var(--accent-gradient)',
                 display: 'flex',
                 alignItems: 'center',
@@ -69,20 +84,20 @@ export default function Layout({ children }) {
                 boxShadow: 'var(--accent-glow)',
               }}
             >
-              <Sparkles size={18} color="#fff" />
+              <Sparkles size={16} color="#fff" />
             </div>
             <div>
-              <div className="font-display" style={{ fontWeight: 800, fontSize: '1.05rem', lineHeight: 1.1 }}>
+              <div className="font-display" style={{ fontWeight: 800, fontSize: '0.98rem', lineHeight: 1.1 }}>
                 DAILYDO
               </div>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Personal Universe</div>
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Personal Universe</div>
             </div>
           </div>
         )}
 
         {isMobile ? (
           <button type="button" className="btn-ghost" onClick={() => setMobileOpen(false)} aria-label="Close menu">
-            <X size={20} />
+            <X size={18} />
           </button>
         ) : (
           <button
@@ -90,15 +105,15 @@ export default function Layout({ children }) {
             className="btn-ghost"
             onClick={() => setCollapsed((c) => !c)}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            style={{ padding: 6 }}
+            style={{ padding: 5 }}
           >
-            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
         )}
       </div>
 
       {/* Navigation Links */}
-      <nav style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, overflowY: 'auto' }}>
+      <nav style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, overflowY: 'auto' }}>
         {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
           const isActive = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
           return (
@@ -110,11 +125,11 @@ export default function Layout({ children }) {
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 12,
-                padding: collapsed && !isMobile ? '11px' : '10px 12px',
+                gap: 10,
+                padding: collapsed && !isMobile ? '9px' : '8px 10px',
                 justifyContent: collapsed && !isMobile ? 'center' : 'flex-start',
-                borderRadius: 12,
-                fontSize: '0.9rem',
+                borderRadius: 10,
+                fontSize: '0.86rem',
                 fontWeight: isActive ? 600 : 500,
                 color: isActive ? '#ffffff' : 'var(--text-secondary)',
                 background: isActive ? 'var(--accent-gradient)' : 'transparent',
@@ -122,40 +137,93 @@ export default function Layout({ children }) {
                 transition: 'all 0.2s ease',
               }}
             >
-              <Icon size={18} style={{ flexShrink: 0 }} />
+              <Icon size={16} style={{ flexShrink: 0 }} />
               {(!collapsed || isMobile) && <span>{label}</span>}
             </NavLink>
           );
         })}
       </nav>
 
-      {/* Bottom Mini Progress */}
-      {(!collapsed || isMobile) && (
-        <div
-          style={{
-            marginTop: 14,
-            padding: 12,
-            borderRadius: 14,
-            background: 'var(--bg-surface-elevated)',
-            border: '1px solid var(--border-subtle)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: 6 }}>
-            <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Today&apos;s Progress</span>
-            <span style={{ color: 'var(--accent-secondary)', fontWeight: 700 }}>{todayStats.percentage}%</span>
+      {/* Bottom Mini Progress + Account Sign Out */}
+      {(!collapsed || isMobile) ? (
+        <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 14,
+              background: 'var(--bg-surface-elevated)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: 6 }}>
+              <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Today&apos;s Progress</span>
+              <span style={{ color: 'var(--accent-secondary)', fontWeight: 700 }}>{todayStats.percentage}%</span>
+            </div>
+            <div style={{ height: 6, borderRadius: 999, background: 'var(--border-subtle)', overflow: 'hidden' }}>
+              <div
+                style={{
+                  height: '100%',
+                  width: `${todayStats.percentage}%`,
+                  background: 'var(--accent-gradient)',
+                  borderRadius: 999,
+                  transition: 'width 0.4s ease',
+                }}
+              />
+            </div>
           </div>
-          <div style={{ height: 6, borderRadius: 999, background: 'var(--border-subtle)', overflow: 'hidden' }}>
+
+          {user && (
             <div
               style={{
-                height: '100%',
-                width: `${todayStats.percentage}%`,
-                background: 'var(--accent-gradient)',
-                borderRadius: 999,
-                transition: 'width 0.4s ease',
+                padding: '9px 10px',
+                borderRadius: 12,
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
               }}
-            />
-          </div>
+            >
+              <span
+                title={user.email}
+                style={{
+                  fontSize: '0.75rem',
+                  color: 'var(--text-secondary)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  flex: 1,
+                }}
+              >
+                {user.email}
+              </span>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={handleSignOut}
+                title="Sign out"
+                aria-label="Sign out"
+                style={{ padding: '4px 6px', color: 'var(--danger)', flexShrink: 0 }}
+              >
+                <LogOut size={14} />
+              </button>
+            </div>
+          )}
         </div>
+      ) : (
+        user && (
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={handleSignOut}
+            title={`Sign out (${user.email})`}
+            aria-label="Sign out"
+            style={{ marginTop: 12, padding: 10, justifyContent: 'center', color: 'var(--danger)' }}
+          >
+            <LogOut size={17} />
+          </button>
+        )
       )}
     </div>
   );
@@ -166,7 +234,7 @@ export default function Layout({ children }) {
       <aside
         className="desktop-sidebar"
         style={{
-          width: collapsed ? 76 : 248,
+          width: collapsed ? 64 : 212,
           flexShrink: 0,
           background: 'var(--bg-surface)',
           backdropFilter: 'blur(20px)',
@@ -224,7 +292,7 @@ export default function Layout({ children }) {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '14px 24px',
+            padding: '10px 20px',
             borderBottom: '1px solid var(--border-subtle)',
             background: 'var(--bg-surface)',
             backdropFilter: 'blur(14px)',
@@ -247,15 +315,57 @@ export default function Layout({ children }) {
             </span>
           </div>
 
-          {/* Quick Theme Switcher */}
-          <div style={{ position: 'relative' }}>
+          {/* Cloud Sync Status + Quick Theme Switcher */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              type="button"
+              onClick={syncNow}
+              title="Click to sync now"
+              className="btn-ghost"
+              style={{
+                padding: '6px 10px',
+                fontSize: '0.78rem',
+                borderRadius: 999,
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-subtle)',
+                color:
+                  syncStatus === 'error'
+                    ? 'var(--danger)'
+                    : syncStatus === 'offline'
+                    ? 'var(--warning)'
+                    : syncStatus === 'syncing'
+                    ? 'var(--accent-secondary)'
+                    : 'var(--success)',
+              }}
+            >
+              {syncStatus === 'offline' ? (
+                <CloudOff size={14} />
+              ) : syncStatus === 'syncing' ? (
+                <RefreshCw size={14} />
+              ) : (
+                <Cloud size={14} />
+              )}
+              <span>
+                {syncStatus === 'synced'
+                  ? 'Cloud Synced'
+                  : syncStatus === 'syncing'
+                  ? 'Syncing...'
+                  : syncStatus === 'offline'
+                  ? pendingSyncCount > 0
+                    ? `Offline (${pendingSyncCount})`
+                    : 'Offline'
+                  : `Retry Sync (${pendingSyncCount})`}
+              </span>
+            </button>
+
+            <div style={{ position: 'relative' }}>
             <button
               type="button"
               className="btn-secondary"
               onClick={() => setThemeMenuOpen((o) => !o)}
-              style={{ padding: '7px 13px', fontSize: '0.82rem' }}
+              style={{ padding: '5px 11px', fontSize: '0.78rem' }}
             >
-              <Palette size={15} color="var(--accent-primary)" />
+              <Palette size={14} color="var(--accent-primary)" />
               <span>{currentTheme.name}</span>
             </button>
 
@@ -270,9 +380,10 @@ export default function Layout({ children }) {
                     position: 'absolute',
                     right: 0,
                     top: 'calc(100% + 8px)',
-                    width: 220,
+                    width: 210,
                     padding: 8,
                     zIndex: 200,
+                    background: 'var(--bg-surface-solid)',
                   }}
                 >
                   {THEMES.map((t) => (
@@ -312,10 +423,11 @@ export default function Layout({ children }) {
                 </motion.div>
               )}
             </AnimatePresence>
+            </div>
           </div>
         </header>
 
-        <main style={{ flex: 1, padding: '24px', maxWidth: 1320, width: '100%', margin: '0 auto' }}>
+        <main style={{ flex: 1, padding: '16px 20px', maxWidth: 1380, width: '100%', margin: '0 auto' }}>
           {children}
         </main>
       </div>

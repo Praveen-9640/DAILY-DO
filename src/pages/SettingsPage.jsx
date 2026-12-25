@@ -126,9 +126,9 @@ export default function SettingsPage() {
   };
 
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-      <div className="glass-card" style={{ padding: 24 }}>
-        <h1 className="font-display" style={{ fontSize: '1.75rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 10 }}>
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="glass-card" style={{ padding: '18px 20px' }}>
+        <h1 className="font-display" style={{ fontSize: '1.5rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 10 }}>
           <Settings size={24} color="var(--accent-primary)" /> Settings &amp; Themes
         </h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
