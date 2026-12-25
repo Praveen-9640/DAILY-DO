@@ -7,13 +7,13 @@ import { MOODS } from '../data/catalog';
 import { formatShortDate } from '../utils/dateUtils';
 import { getPhotoRenderUrl } from '../utils/photoDb';
 
-function MemoryPhotoCard({ photo, entryTitle, dateKey, onOpen }) {
+function MemoryPhotoCard({ photo, userId, entryTitle, dateKey, onOpen }) {
   const [url, setUrl] = useState(null);
   useEffect(() => {
     let active = true;
     let objectUrlToRevoke = null;
     if (photo.photoId) {
-      getPhotoRenderUrl(photo.photoId).then((res) => {
+      getPhotoRenderUrl(photo.photoId, userId).then((res) => {
         if (!active) {
           if (res?.isObjectUrl && res.url) URL.revokeObjectURL(res.url);
           return;
@@ -30,7 +30,7 @@ function MemoryPhotoCard({ photo, entryTitle, dateKey, onOpen }) {
         URL.revokeObjectURL(objectUrlToRevoke);
       }
     };
-  }, [photo.photoId]);
+  }, [photo.photoId, userId]);
 
   if (!url) return null;
 
@@ -58,7 +58,7 @@ function MemoryPhotoCard({ photo, entryTitle, dateKey, onOpen }) {
 }
 
 export default function MemoriesPage() {
-  const { state } = useUniverse();
+  const { state, userId } = useUniverse();
   const navigate = useNavigate();
   const [dateFilter, setDateFilter] = useState('');
 
@@ -113,6 +113,7 @@ export default function MemoriesPage() {
               <MemoryPhotoCard
                 key={dec.id}
                 photo={dec}
+                userId={userId}
                 entryTitle={entry.title}
                 dateKey={entry.dateKey}
                 onOpen={() => navigate(`/diaries/${entry.notebookId}?entry=${entry.id}`)}

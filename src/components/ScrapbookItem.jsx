@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RotateCcw, RotateCw, Trash2, Maximize2 } from 'lucide-react';
 import { getPhotoRenderUrl } from '../utils/photoDb';
+import { useUniverse } from '../context/UniverseContext';
 import { StickerSvg } from './AnimeIllustrations';
 import { WASHI_TAPES } from '../data/catalog';
 
@@ -13,6 +14,7 @@ export default function ScrapbookItem({
   onDelete,
   containerRef,
 }) {
+  const { userId } = useUniverse();
   const [photoUrl, setPhotoUrl] = useState(item.src || null);
   const [photoMissing, setPhotoMissing] = useState(false);
   const dragState = useRef(null);
@@ -22,7 +24,7 @@ export default function ScrapbookItem({
     let objectUrlToRevoke = null;
 
     if (item.type === 'photo' && item.photoId) {
-      getPhotoRenderUrl(item.photoId).then((res) => {
+      getPhotoRenderUrl(item.photoId, userId).then((res) => {
         if (!active) {
           if (res?.isObjectUrl && res.url) URL.revokeObjectURL(res.url);
           return;
@@ -42,7 +44,7 @@ export default function ScrapbookItem({
         URL.revokeObjectURL(objectUrlToRevoke);
       }
     };
-  }, [item.type, item.photoId]);
+  }, [item.type, item.photoId, userId]);
 
   const startDrag = (e) => {
     if (e.target.tagName === 'INPUT') return;

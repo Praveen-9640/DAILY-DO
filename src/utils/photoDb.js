@@ -1,8 +1,12 @@
-// IndexedDB + fallback helper for persisting uploaded Polaroid photos locally
+// IndexedDB + Supabase Storage ('diary-photos') helper for persisting uploaded Polaroid photos
+import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
+
 const DB_NAME = 'dailydo_media_db';
 const STORE_NAME = 'photos';
 const DB_VERSION = 1;
 const FALLBACK_PREFIX = 'dailydo_photo_';
+const PHOTO_QUEUE_PREFIX = 'dailydo_photo_queue_';
+const BUCKET_NAME = 'diary-photos';
 
 export function isQuotaExceededError(err) {
   if (!err) return false;
@@ -12,6 +16,14 @@ export function isQuotaExceededError(err) {
     err.code === 22 ||
     err.code === 1014
   );
+}
+
+function scopedKey(id, userId) {
+  return userId ? `${userId}:${id}` : id;
+}
+
+function cloudPath(id, userId) {
+  return `${userId}/${id}.jpg`;
 }
 
 function openDb() {
@@ -46,56 +58,166 @@ export async function dataUrlToBlob(dataUrl) {
   return res.blob();
 }
 
-export async function savePhotoToDb(id, blobOrDataUrl) {
+function loadPhotoQueue(userId) {
+  if (!userId) return [];
+  try {
+    const raw = localStorage.getItem(`${PHOTO_QUEUE_PREFIX}${userId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePhotoQueue(userId, queue) {
+  if (!userId) return;
+  try {
+    if (!queue || queue.length === 0) {
+      localStorage.removeItem(`${PHOTO_QUEUE_PREFIX}${userId}`);
+    } else {
+      localStorage.setItem(`${PHOTO_QUEUE_PREFIX}${userId}`, JSON.stringify(queue));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function enqueuePhotoOp(userId, op) {
+  if (!userId) return;
+  const queue = loadPhotoQueue(userId).filter((item) => item.id !== op.id);
+  queue.push(op);
+  savePhotoQueue(userId, queue);
+}
+
+async function uploadPhotoToCloud(id, blob, userId) {
+  if (!userId || !supabase || !isSupabaseConfigured) return { ok: false, offline: true };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, offline: true };
+  try {
+    const { error } = await supabase.storage
+      .from(BUCKET_NAME)
+      .upload(cloudPath(id, userId), blob, {
+        contentType: blob.type || 'image/jpeg',
+        upsert: true,
+      });
+    if (error) throw error;
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err };
+  }
+}
+
+async function deletePhotoFromCloud(id, userId) {
+  if (!userId || !supabase || !isSupabaseConfigured) return { ok: false, offline: true };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, offline: true };
+  try {
+    const { error } = await supabase.storage.from(BUCKET_NAME).remove([cloudPath(id, userId)]);
+    if (error) throw error;
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err };
+  }
+}
+
+export async function savePhotoToDb(id, blobOrDataUrl, userId = null) {
+  const key = scopedKey(id, userId);
+  let savedLocal = false;
+  let localErr = null;
+
   try {
     const db = await openDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(blobOrDataUrl, id);
+      tx.objectStore(STORE_NAME).put(blobOrDataUrl, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
     });
-    return { ok: true, storage: 'indexeddb' };
+    savedLocal = true;
   } catch (idbErr) {
-    // Fallback to localStorage if IndexedDB fails
     try {
       const str =
         typeof blobOrDataUrl === 'string'
           ? blobOrDataUrl
           : await blobToDataUrl(blobOrDataUrl);
-      localStorage.setItem(`${FALLBACK_PREFIX}${id}`, str);
-      return { ok: true, storage: 'localStorage' };
+      localStorage.setItem(`${FALLBACK_PREFIX}${key}`, str);
+      savedLocal = true;
     } catch (lsErr) {
-      return {
-        ok: false,
-        error: lsErr || idbErr,
-        isQuota: isQuotaExceededError(lsErr) || isQuotaExceededError(idbErr),
-      };
+      localErr = lsErr || idbErr;
     }
   }
+
+  if (!savedLocal) {
+    return {
+      ok: false,
+      error: localErr,
+      isQuota: isQuotaExceededError(localErr),
+    };
+  }
+
+  // Sync photo to private Supabase Storage bucket (or queue if offline)
+  if (userId && isSupabaseConfigured) {
+    const blob =
+      blobOrDataUrl instanceof Blob ? blobOrDataUrl : await dataUrlToBlob(blobOrDataUrl);
+    const cloudRes = await uploadPhotoToCloud(id, blob, userId);
+    if (!cloudRes.ok) {
+      enqueuePhotoOp(userId, { id, action: 'upload' });
+    }
+  }
+
+  return { ok: true, storage: 'indexeddb' };
 }
 
-export async function getPhotoFromDb(id) {
+export async function getPhotoFromDb(id, userId = null) {
+  const key = scopedKey(id, userId);
   try {
     const db = await openDb();
-    return await new Promise((resolve, reject) => {
+    const localVal = await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(id);
-      req.onsuccess = () => resolve(req.result || localStorage.getItem(`${FALLBACK_PREFIX}${id}`) || null);
+      const req = tx.objectStore(STORE_NAME).get(key);
+      req.onsuccess = () => resolve(req.result || localStorage.getItem(`${FALLBACK_PREFIX}${key}`) || null);
       req.onerror = () => reject(req.error);
     });
+    if (localVal) return localVal;
   } catch {
-    return localStorage.getItem(`${FALLBACK_PREFIX}${id}`) || null;
+    const lsVal = localStorage.getItem(`${FALLBACK_PREFIX}${key}`);
+    if (lsVal) return lsVal;
   }
+
+  // Fallback to private Supabase Storage bucket (e.g. when opening on a new device)
+  if (userId && supabase && isSupabaseConfigured && (typeof navigator === 'undefined' || navigator.onLine)) {
+    try {
+      const { data, error } = await supabase.storage
+        .from(BUCKET_NAME)
+        .download(cloudPath(id, userId));
+      if (!error && data) {
+        // Cache locally in IndexedDB for future offline access
+        try {
+          const db = await openDb();
+          await new Promise((resolve) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).put(data, key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        } catch {
+          // ignore cache write failure
+        }
+        return data;
+      }
+    } catch {
+      // ignore cloud download failure
+    }
+  }
+
+  return null;
 }
 
 /**
  * Returns { url, isObjectUrl } so callers can display both Blob records and
  * legacy base64 data URLs, and safely revoke object URLs on unmount.
  */
-export async function getPhotoRenderUrl(id) {
-  const raw = await getPhotoFromDb(id);
+export async function getPhotoRenderUrl(id, userId = null) {
+  const raw = await getPhotoFromDb(id, userId);
   if (!raw) return null;
   if (raw instanceof Blob) {
     return { url: URL.createObjectURL(raw), isObjectUrl: true };
@@ -106,12 +228,13 @@ export async function getPhotoRenderUrl(id) {
   return null;
 }
 
-export async function deletePhotoFromDb(id) {
+export async function deletePhotoFromDb(id, userId = null) {
+  const key = scopedKey(id, userId);
   try {
     const db = await openDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(id);
+      tx.objectStore(STORE_NAME).delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -119,18 +242,67 @@ export async function deletePhotoFromDb(id) {
     // ignore
   }
   try {
-    localStorage.removeItem(`${FALLBACK_PREFIX}${id}`);
+    localStorage.removeItem(`${FALLBACK_PREFIX}${key}`);
   } catch {
     // ignore
   }
+
+  if (userId && isSupabaseConfigured) {
+    const res = await deletePhotoFromCloud(id, userId);
+    if (!res.ok) {
+      enqueuePhotoOp(userId, { id, action: 'delete' });
+    }
+  }
 }
 
-export async function clearAllPhotosFromDb() {
+export async function flushPhotoSyncQueue(userId) {
+  if (!userId || !supabase || !isSupabaseConfigured) return { ok: false };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, offline: true };
+
+  const queue = loadPhotoQueue(userId);
+  if (queue.length === 0) return { ok: true };
+
+  const remaining = [];
+  for (const op of queue) {
+    if (op.action === 'delete') {
+      const res = await deletePhotoFromCloud(op.id, userId);
+      if (!res.ok) remaining.push(op);
+    } else if (op.action === 'upload') {
+      const raw = await getPhotoFromDb(op.id, userId);
+      if (!raw) continue;
+      const blob = raw instanceof Blob ? raw : await dataUrlToBlob(raw);
+      const res = await uploadPhotoToCloud(op.id, blob, userId);
+      if (!res.ok) remaining.push(op);
+    }
+  }
+
+  savePhotoQueue(userId, remaining);
+  return { ok: remaining.length === 0, remaining: remaining.length };
+}
+
+export async function clearAllPhotosFromDb(userId = null) {
+  const prefix = userId ? `${userId}:` : '';
+  const allKeys = [];
   try {
     const db = await openDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).clear();
+      const store = tx.objectStore(STORE_NAME);
+      if (!userId) {
+        store.clear();
+      } else {
+        const req = store.openCursor();
+        req.onsuccess = (ev) => {
+          const cursor = ev.target.result;
+          if (cursor) {
+            if (String(cursor.key).startsWith(prefix)) {
+              allKeys.push(String(cursor.key).slice(prefix.length));
+              cursor.delete();
+            }
+            cursor.continue();
+          }
+        };
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -141,13 +313,27 @@ export async function clearAllPhotosFromDb() {
     const keysToRemove = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(FALLBACK_PREFIX)) {
+      if (k && k.startsWith(`${FALLBACK_PREFIX}${prefix}`)) {
         keysToRemove.push(k);
+        if (userId) {
+          allKeys.push(k.slice(`${FALLBACK_PREFIX}${prefix}`.length));
+        }
       }
     }
     keysToRemove.forEach((k) => localStorage.removeItem(k));
+    if (userId) savePhotoQueue(userId, []);
   } catch {
     // ignore
+  }
+
+  if (userId && supabase && isSupabaseConfigured && allKeys.length > 0) {
+    try {
+      await supabase.storage
+        .from(BUCKET_NAME)
+        .remove(allKeys.map((id) => cloudPath(id, userId)));
+    } catch {
+      // ignore
+    }
   }
 }
 
@@ -187,8 +373,9 @@ export function compressImageFile(file, maxDim = 900, quality = 0.82) {
   });
 }
 
-export async function getAllPhotosFromDb() {
+export async function getAllPhotosFromDb(userId = null) {
   const photos = {};
+  const prefix = userId ? `${userId}:` : '';
   try {
     const db = await openDb();
     const rawItems = [];
@@ -199,7 +386,11 @@ export async function getAllPhotosFromDb() {
       req.onsuccess = (ev) => {
         const cursor = ev.target.result;
         if (cursor) {
-          rawItems.push([cursor.key, cursor.value]);
+          const k = String(cursor.key);
+          if (!userId || k.startsWith(prefix)) {
+            const cleanId = userId ? k.slice(prefix.length) : k;
+            rawItems.push([cleanId, cursor.value]);
+          }
           cursor.continue();
         } else {
           resolve();
@@ -215,14 +406,15 @@ export async function getAllPhotosFromDb() {
       }
     }
   } catch {
-    // ignore IndexedDB read errors and still check localStorage fallback
+    // ignore IndexedDB read errors
   }
 
   try {
+    const fullPrefix = `${FALLBACK_PREFIX}${prefix}`;
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(FALLBACK_PREFIX)) {
-        const id = k.replace(FALLBACK_PREFIX, '');
+      if (k && k.startsWith(fullPrefix)) {
+        const id = k.slice(fullPrefix.length);
         if (!photos[id]) {
           photos[id] = localStorage.getItem(k);
         }
@@ -234,7 +426,7 @@ export async function getAllPhotosFromDb() {
   return photos;
 }
 
-export async function restorePhotosToDb(photoMap = {}) {
+export async function restorePhotosToDb(photoMap = {}, userId = null) {
   const entries = Object.entries(photoMap);
   for (const [id, dataUrl] of entries) {
     if (!id || typeof dataUrl !== 'string') continue;
@@ -246,7 +438,7 @@ export async function restorePhotosToDb(photoMap = {}) {
         payload = dataUrl;
       }
     }
-    const res = await savePhotoToDb(id, payload);
+    const res = await savePhotoToDb(id, payload, userId);
     if (!res.ok) {
       return res;
     }

@@ -17,7 +17,12 @@ import {
   X,
   Palette,
   Sparkles,
+  LogOut,
+  Cloud,
+  CloudOff,
+  RefreshCw,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useUniverse } from '../context/UniverseContext';
 import { THEMES } from '../data/catalog';
 
@@ -34,7 +39,17 @@ const NAV_ITEMS = [
 ];
 
 export default function Layout({ children }) {
-  const { state, setTheme, todayStats } = useUniverse();
+  const { user, signOut } = useAuth();
+  const { state, setTheme, todayStats, syncStatus, pendingSyncCount, syncNow, flushBeforeSignOut } = useUniverse();
+
+  const handleSignOut = async () => {
+    try {
+      await flushBeforeSignOut();
+    } catch {
+      // pending ops remain safely in per-user localStorage queue
+    }
+    await signOut();
+  };
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
@@ -129,33 +144,86 @@ export default function Layout({ children }) {
         })}
       </nav>
 
-      {/* Bottom Mini Progress */}
-      {(!collapsed || isMobile) && (
-        <div
-          style={{
-            marginTop: 14,
-            padding: 12,
-            borderRadius: 14,
-            background: 'var(--bg-surface-elevated)',
-            border: '1px solid var(--border-subtle)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: 6 }}>
-            <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Today&apos;s Progress</span>
-            <span style={{ color: 'var(--accent-secondary)', fontWeight: 700 }}>{todayStats.percentage}%</span>
+      {/* Bottom Mini Progress + Account Sign Out */}
+      {(!collapsed || isMobile) ? (
+        <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 14,
+              background: 'var(--bg-surface-elevated)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: 6 }}>
+              <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Today&apos;s Progress</span>
+              <span style={{ color: 'var(--accent-secondary)', fontWeight: 700 }}>{todayStats.percentage}%</span>
+            </div>
+            <div style={{ height: 6, borderRadius: 999, background: 'var(--border-subtle)', overflow: 'hidden' }}>
+              <div
+                style={{
+                  height: '100%',
+                  width: `${todayStats.percentage}%`,
+                  background: 'var(--accent-gradient)',
+                  borderRadius: 999,
+                  transition: 'width 0.4s ease',
+                }}
+              />
+            </div>
           </div>
-          <div style={{ height: 6, borderRadius: 999, background: 'var(--border-subtle)', overflow: 'hidden' }}>
+
+          {user && (
             <div
               style={{
-                height: '100%',
-                width: `${todayStats.percentage}%`,
-                background: 'var(--accent-gradient)',
-                borderRadius: 999,
-                transition: 'width 0.4s ease',
+                padding: '9px 10px',
+                borderRadius: 12,
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
               }}
-            />
-          </div>
+            >
+              <span
+                title={user.email}
+                style={{
+                  fontSize: '0.75rem',
+                  color: 'var(--text-secondary)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  flex: 1,
+                }}
+              >
+                {user.email}
+              </span>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={handleSignOut}
+                title="Sign out"
+                aria-label="Sign out"
+                style={{ padding: '4px 6px', color: 'var(--danger)', flexShrink: 0 }}
+              >
+                <LogOut size={14} />
+              </button>
+            </div>
+          )}
         </div>
+      ) : (
+        user && (
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={handleSignOut}
+            title={`Sign out (${user.email})`}
+            aria-label="Sign out"
+            style={{ marginTop: 12, padding: 10, justifyContent: 'center', color: 'var(--danger)' }}
+          >
+            <LogOut size={17} />
+          </button>
+        )
       )}
     </div>
   );
@@ -247,8 +315,50 @@ export default function Layout({ children }) {
             </span>
           </div>
 
-          {/* Quick Theme Switcher */}
-          <div style={{ position: 'relative' }}>
+          {/* Cloud Sync Status + Quick Theme Switcher */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              type="button"
+              onClick={syncNow}
+              title="Click to sync now"
+              className="btn-ghost"
+              style={{
+                padding: '6px 10px',
+                fontSize: '0.78rem',
+                borderRadius: 999,
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-subtle)',
+                color:
+                  syncStatus === 'error'
+                    ? 'var(--danger)'
+                    : syncStatus === 'offline'
+                    ? 'var(--warning)'
+                    : syncStatus === 'syncing'
+                    ? 'var(--accent-secondary)'
+                    : 'var(--success)',
+              }}
+            >
+              {syncStatus === 'offline' ? (
+                <CloudOff size={14} />
+              ) : syncStatus === 'syncing' ? (
+                <RefreshCw size={14} />
+              ) : (
+                <Cloud size={14} />
+              )}
+              <span>
+                {syncStatus === 'synced'
+                  ? 'Cloud Synced'
+                  : syncStatus === 'syncing'
+                  ? 'Syncing...'
+                  : syncStatus === 'offline'
+                  ? pendingSyncCount > 0
+                    ? `Offline (${pendingSyncCount})`
+                    : 'Offline'
+                  : `Retry Sync (${pendingSyncCount})`}
+              </span>
+            </button>
+
+            <div style={{ position: 'relative' }}>
             <button
               type="button"
               className="btn-secondary"
@@ -312,6 +422,7 @@ export default function Layout({ children }) {
                 </motion.div>
               )}
             </AnimatePresence>
+            </div>
           </div>
         </header>
 

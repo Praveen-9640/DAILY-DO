@@ -34,7 +34,7 @@ export default function DiaryEditor() {
   const { notebookId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { state, lastSaveOk, reportStorageError, createEntry, updateEntry, deleteEntry } = useUniverse();
+  const { state, userId, lastSaveOk, reportStorageError, createEntry, updateEntry, deleteEntry } = useUniverse();
 
   const notebook = state.notebooks.find((n) => n.id === notebookId);
   const notebookEntries = state.entries.filter((e) => e.notebookId === notebookId);
@@ -187,7 +187,7 @@ export default function DiaryEditor() {
     try {
       const compressedBlob = await compressImageFile(file);
       const photoId = `photo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const saveRes = await savePhotoToDb(photoId, compressedBlob);
+      const saveRes = await savePhotoToDb(photoId, compressedBlob, userId);
       if (!saveRes.ok) {
         const msg = saveRes.isQuota
           ? 'Not enough browser storage space to save this photo. Try exporting a backup and removing old photos.'
@@ -229,7 +229,7 @@ export default function DiaryEditor() {
     pushUndoSnapshot();
     const target = (activeEntry.decorations || []).find((d) => d.id === decId);
     if (target && target.type === 'photo' && target.photoId) {
-      deletePhotoFromDb(target.photoId);
+      deletePhotoFromDb(target.photoId, userId);
     }
     const next = (activeEntry.decorations || []).filter((d) => d.id !== decId);
     updateEntry(activeEntry.id, { decorations: next });

@@ -1,54 +1,94 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { getTodayKey, getTomorrowKey } from '../utils/dateUtils';
 import {
   clearAllPhotosFromDb,
   deletePhotoFromDb,
+  flushPhotoSyncQueue,
   getAllPhotosFromDb,
   isQuotaExceededError,
   requestPersistentStorage,
   restorePhotosToDb,
 } from '../utils/photoDb';
+import {
+  enqueueSyncOps,
+  fetchUserUniverse,
+  flushSyncQueue,
+  loadSyncQueue,
+  mergeCloudWithPendingQueue,
+  saveSyncQueue,
+} from '../services/cloudSync';
+import {
+  toDbEntry,
+  toDbGoal,
+  toDbHabit,
+  toDbMood,
+  toDbNotebook,
+  toDbProfile,
+  toDbTask,
+} from '../services/mappers';
+import { isSupabaseConfigured } from '../lib/supabaseClient';
 
-const STORAGE_KEY = 'dailydo_universe_v1';
+const STORAGE_KEY_PREFIX = 'dailydo_universe_';
 const BACKUP_VERSION = 2;
 
-const defaultDailyTasks = [
-  { id: 'dt-water', title: 'Drink 2L of water', category: 'Health', completedDates: [], createdAt: new Date().toISOString() },
-  { id: 'dt-exercise', title: 'Exercise or stretch 20 mins', category: 'Health', completedDates: [], createdAt: new Date().toISOString() },
-  { id: 'dt-read', title: 'Read 15 pages', category: 'Personal', completedDates: [], createdAt: new Date().toISOString() },
-  { id: 'dt-code', title: 'Practice coding / build something', category: 'Study', completedDates: [], createdAt: new Date().toISOString() },
-];
+function getStorageKey(userId) {
+  return `${STORAGE_KEY_PREFIX}${userId || 'guest'}`;
+}
 
-const defaultHabits = [
-  { id: 'hab-1', name: 'Deep Focus Session', icon: '🎧', color: '#8b5cf6', completedDates: [], createdAt: new Date().toISOString() },
-  { id: 'hab-2', name: 'Evening Reflection', icon: '🌙', color: '#22d3ee', completedDates: [], createdAt: new Date().toISOString() },
-  { id: 'hab-3', name: 'No Late-Night Doomscroll', icon: '📵', color: '#34d399', completedDates: [], createdAt: new Date().toISOString() },
-];
+function makeDefaultDailyTasks() {
+  const now = new Date().toISOString();
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return [
+    { id: `dt-water-${suffix}`, title: 'Drink 2L of water', category: 'Health', completedDates: [], createdAt: now, updatedAt: now },
+    { id: `dt-exercise-${suffix}`, title: 'Exercise or stretch 20 mins', category: 'Health', completedDates: [], createdAt: now, updatedAt: now },
+    { id: `dt-read-${suffix}`, title: 'Read 15 pages', category: 'Personal', completedDates: [], createdAt: now, updatedAt: now },
+    { id: `dt-code-${suffix}`, title: 'Practice coding / build something', category: 'Study', completedDates: [], createdAt: now, updatedAt: now },
+  ];
+}
 
-const initialState = {
-  hasOnboarded: false,
-  userName: 'Traveler',
-  theme: 'midnight-anime',
-  lastActiveDate: getTodayKey(),
-  notebooks: [],
-  entries: [],
-  dailyTasks: defaultDailyTasks,
-  normalTasks: [],
-  tomorrowTasks: [],
-  habits: defaultHabits,
-  moods: {},
-  goals: [
+function makeDefaultHabits() {
+  const now = new Date().toISOString();
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return [
+    { id: `hab-1-${suffix}`, name: 'Deep Focus Session', icon: '🎧', color: '#8b5cf6', completedDates: [], createdAt: now, updatedAt: now },
+    { id: `hab-2-${suffix}`, name: 'Evening Reflection', icon: '🌙', color: '#22d3ee', completedDates: [], createdAt: now, updatedAt: now },
+    { id: `hab-3-${suffix}`, name: 'No Late-Night Doomscroll', icon: '📵', color: '#34d399', completedDates: [], createdAt: now, updatedAt: now },
+  ];
+}
+
+function makeDefaultGoals() {
+  const now = new Date().toISOString();
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return [
     {
-      id: 'goal-1',
+      id: `goal-1-${suffix}`,
       title: 'Build consistency with daily journaling',
       description: 'Write at least a few honest lines every night before sleeping.',
       targetDate: getTomorrowKey(),
       progress: 25,
       category: 'Personal',
-      createdAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     },
-  ],
-};
+  ];
+}
+
+function buildInitialState(defaultDisplayName = 'Traveler') {
+  return {
+    hasOnboarded: false,
+    userName: defaultDisplayName || 'Traveler',
+    theme: 'midnight-anime',
+    lastActiveDate: getTodayKey(),
+    notebooks: [],
+    entries: [],
+    dailyTasks: makeDefaultDailyTasks(),
+    normalTasks: [],
+    tomorrowTasks: [],
+    habits: makeDefaultHabits(),
+    moods: {},
+    goals: makeDefaultGoals(),
+  };
+}
 
 function dedupeById(arr) {
   if (!Array.isArray(arr)) return [];
@@ -78,6 +118,7 @@ export function applyDateRollover(rawState, today = getTodayKey()) {
           completed: Boolean(task.completed),
           checklist: Array.isArray(task.checklist) ? task.checklist : [],
           createdAt: task.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
         });
         existingNormalIds.add(task.id);
       }
@@ -97,32 +138,33 @@ export function applyDateRollover(rawState, today = getTodayKey()) {
   return rawState;
 }
 
-function loadSavedState() {
+function loadSavedState(storageKey, defaultDisplayName = 'Traveler') {
+  const baseState = buildInitialState(defaultDisplayName);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return initialState;
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return baseState;
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return initialState;
+    if (!parsed || typeof parsed !== 'object') return baseState;
     return {
-      ...initialState,
+      ...baseState,
       ...parsed,
       notebooks: dedupeById(parsed.notebooks),
       entries: dedupeById(parsed.entries),
-      dailyTasks: Array.isArray(parsed.dailyTasks) ? dedupeById(parsed.dailyTasks) : defaultDailyTasks,
+      dailyTasks: Array.isArray(parsed.dailyTasks) ? dedupeById(parsed.dailyTasks) : baseState.dailyTasks,
       normalTasks: dedupeById(parsed.normalTasks),
       tomorrowTasks: dedupeById(parsed.tomorrowTasks),
-      habits: Array.isArray(parsed.habits) ? dedupeById(parsed.habits) : defaultHabits,
+      habits: Array.isArray(parsed.habits) ? dedupeById(parsed.habits) : baseState.habits,
       moods: parsed.moods && typeof parsed.moods === 'object' ? parsed.moods : {},
-      goals: Array.isArray(parsed.goals) ? dedupeById(parsed.goals) : initialState.goals,
+      goals: Array.isArray(parsed.goals) ? dedupeById(parsed.goals) : baseState.goals,
     };
   } catch {
-    return initialState;
+    return baseState;
   }
 }
 
-function persistStateToLocalStorage(nextState) {
+function persistStateToLocalStorage(storageKey, nextState) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+    localStorage.setItem(storageKey, JSON.stringify(nextState));
     return { ok: true, isQuota: false };
   } catch (err) {
     return { ok: false, isQuota: isQuotaExceededError(err), error: err };
@@ -210,11 +252,23 @@ export function validateBackupPayload(jsonString) {
 
 const UniverseContext = createContext(null);
 
-export function UniverseProvider({ children }) {
-  const [state, setState] = useState(() => applyDateRollover(loadSavedState()));
+export function UniverseProvider({ children, userId, defaultDisplayName = 'Traveler' }) {
+  const storageKey = getStorageKey(userId);
+  const [state, setState] = useState(() =>
+    applyDateRollover(loadSavedState(storageKey, defaultDisplayName))
+  );
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
   const [storageError, setStorageError] = useState(null);
   const [lastSaveOk, setLastSaveOk] = useState(true);
+  const [syncStatus, setSyncStatus] = useState(() =>
+    !isSupabaseConfigured ? 'offline' : typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'syncing'
+  );
+  const [pendingSyncCount, setPendingSyncCount] = useState(() => loadSyncQueue(userId).length);
+
   const isFirstRender = useRef(true);
+  const flushTimerRef = useRef(null);
 
   const reportStorageError = (title, message, isQuota = false) => {
     setLastSaveOk(false);
@@ -223,16 +277,173 @@ export function UniverseProvider({ children }) {
 
   const dismissStorageError = () => setStorageError(null);
 
+  const syncNow = useCallback(async () => {
+    if (!userId || !isSupabaseConfigured) {
+      setSyncStatus('offline');
+      return { ok: false };
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncStatus('offline');
+      setPendingSyncCount(loadSyncQueue(userId).length);
+      return { ok: false, offline: true };
+    }
+    setSyncStatus('syncing');
+    const [res] = await Promise.all([flushSyncQueue(userId), flushPhotoSyncQueue(userId)]);
+    setPendingSyncCount(res.remaining);
+    if (res.ok) {
+      setSyncStatus('synced');
+    } else if (res.offline) {
+      setSyncStatus('offline');
+    } else {
+      setSyncStatus('error');
+    }
+    return res;
+  }, [userId]);
+
+  const queueAndSync = useCallback(
+    (ops, immediate = false) => {
+      if (!userId || !ops || ops.length === 0) return;
+      const updatedQueue = enqueueSyncOps(userId, ops);
+      setPendingSyncCount(updatedQueue.length);
+
+      if (!isSupabaseConfigured || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        setSyncStatus('offline');
+        return;
+      }
+
+      if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+      if (immediate) {
+        syncNow();
+      } else {
+        setSyncStatus('syncing');
+        flushTimerRef.current = setTimeout(() => {
+          syncNow();
+        }, 500);
+      }
+    },
+    [userId, syncNow]
+  );
+
+  // Initial cloud load: flush any pending local queue first, then fetch cloud universe
+  useEffect(() => {
+    if (!userId || !isSupabaseConfigured) {
+      setSyncStatus('offline');
+      return;
+    }
+
+    let active = true;
+    const bootstrapCloud = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+      setSyncStatus('syncing');
+
+      // 1. Push any pending offline edits before pulling cloud data
+      await flushSyncQueue(userId);
+      const remainingQueue = loadSyncQueue(userId);
+      if (!active) return;
+      setPendingSyncCount(remainingQueue.length);
+
+      // 2. Fetch cloud state
+      const cloud = await fetchUserUniverse(userId);
+      if (!active) return;
+
+      if (!cloud.ok) {
+        setSyncStatus(cloud.offline ? 'offline' : 'error');
+        return;
+      }
+
+      if (cloud.isNewProfile) {
+        // Brand-new cloud account: seed fresh profile + starter tasks/habits/goals
+        const seed = buildInitialState(defaultDisplayName);
+        const seedOps = [
+          { table: 'profiles', action: 'upsert', row: toDbProfile(seed, userId) },
+          ...seed.dailyTasks.map((t) => ({ table: 'tasks', action: 'upsert', row: toDbTask(t, 'daily', userId) })),
+          ...seed.habits.map((h) => ({ table: 'habits', action: 'upsert', row: toDbHabit(h, userId) })),
+          ...seed.goals.map((g) => ({ table: 'goals', action: 'upsert', row: toDbGoal(g, userId) })),
+        ];
+        setState(seed);
+        enqueueSyncOps(userId, seedOps);
+        await syncNow();
+        return;
+      }
+
+      const cloudAsState = {
+        ...buildInitialState(defaultDisplayName),
+        ...(cloud.profile || {}),
+        notebooks: cloud.notebooks,
+        entries: cloud.entries,
+        dailyTasks: cloud.dailyTasks,
+        normalTasks: cloud.normalTasks,
+        tomorrowTasks: cloud.tomorrowTasks,
+        habits: cloud.habits,
+        moods: cloud.moods,
+        goals: cloud.goals,
+      };
+
+      const merged = mergeCloudWithPendingQueue(
+        cloudAsState,
+        { ...stateRef.current, userId },
+        remainingQueue
+      );
+      const rolled = applyDateRollover(merged);
+
+      // If rollover promoted tomorrowTasks or updated lastActiveDate, enqueue those updates
+      if (rolled !== merged) {
+        const promoOps = [
+          { table: 'profiles', action: 'upsert', row: toDbProfile(rolled, userId) },
+          ...rolled.normalTasks
+            .filter((nt) => !(merged.normalTasks || []).some((m) => m.id === nt.id))
+            .map((nt) => ({ table: 'tasks', action: 'upsert', row: toDbTask(nt, 'normal', userId) })),
+        ];
+        enqueueSyncOps(userId, promoOps);
+      }
+
+      setState(rolled);
+      if (loadSyncQueue(userId).length > 0) {
+        await syncNow();
+      } else {
+        setSyncStatus('synced');
+      }
+    };
+
+    bootstrapCloud();
+    return () => {
+      active = false;
+    };
+  }, [userId, defaultDisplayName, syncNow]);
+
+  // Online/offline listeners + periodic retry for pending ops
+  useEffect(() => {
+    const handleOnline = () => syncNow();
+    const handleOffline = () => setSyncStatus('offline');
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    const retryTimer = setInterval(() => {
+      if (userId && loadSyncQueue(userId).length > 0 && navigator.onLine) {
+        syncNow();
+      }
+    }, 30000);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      clearInterval(retryTimer);
+    };
+  }, [userId, syncNow]);
+
   // Apply theme to <html data-theme="...">
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme || 'midnight-anime');
   }, [state.theme]);
 
-  // Persist to localStorage on state updates and surface quota/write errors
+  // Persist to user-scoped localStorage on state updates and surface quota/write errors
   useEffect(() => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
-      const res = persistStateToLocalStorage(state);
+      const res = persistStateToLocalStorage(storageKey, state);
       if (!res.ok) {
         reportStorageError(
           res.isQuota ? 'Browser Storage Full' : 'Could Not Save Data',
@@ -245,7 +456,7 @@ export function UniverseProvider({ children }) {
       return;
     }
 
-    const res = persistStateToLocalStorage(state);
+    const res = persistStateToLocalStorage(storageKey, state);
     if (res.ok) {
       setLastSaveOk(true);
       setStorageError((prev) => (prev?.source === 'localStorage' ? null : prev));
@@ -260,53 +471,100 @@ export function UniverseProvider({ children }) {
           : 'Failed to save changes to browser storage. Your current in-memory data is still intact.',
       });
     }
-  }, [state]);
+  }, [storageKey, state]);
 
   // Midnight rollover check every 60s while tab is open
   useEffect(() => {
     const timer = setInterval(() => {
       const today = getTodayKey();
-      setState((prev) => applyDateRollover(prev, today));
+      setState((prev) => {
+        const next = applyDateRollover(prev, today);
+        if (next !== prev && userId) {
+          const ops = [
+            { table: 'profiles', action: 'upsert', row: toDbProfile(next, userId) },
+            ...next.normalTasks
+              .filter((nt) => !prev.normalTasks.some((p) => p.id === nt.id))
+              .map((nt) => ({ table: 'tasks', action: 'upsert', row: toDbTask(nt, 'normal', userId) })),
+          ];
+          queueAndSync(ops, true);
+        }
+        return next;
+      });
     }, 60000);
     return () => clearInterval(timer);
-  }, []);
+  }, [userId, queueAndSync]);
 
   const uid = (prefix = 'id') => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
   // Theme & User Profile
-  const setTheme = (theme) => setState((prev) => ({ ...prev, theme }));
-  const setUserName = (userName) => setState((prev) => ({ ...prev, userName }));
+  const setTheme = (theme) => {
+    setState((prev) => {
+      const next = { ...prev, theme };
+      queueAndSync([{ table: 'profiles', action: 'upsert', row: toDbProfile(next, userId) }], true);
+      return next;
+    });
+  };
+
+  const setUserName = (userName) => {
+    setState((prev) => {
+      const next = { ...prev, userName };
+      queueAndSync([{ table: 'profiles', action: 'upsert', row: toDbProfile(next, userId) }], true);
+      return next;
+    });
+  };
+
   const completeOnboarding = () => {
-    setState((prev) => ({ ...prev, hasOnboarded: true }));
+    setState((prev) => {
+      const next = { ...prev, hasOnboarded: true };
+      queueAndSync([{ table: 'profiles', action: 'upsert', row: toDbProfile(next, userId) }], true);
+      return next;
+    });
     requestPersistentStorage();
   };
 
   // Notebooks CRUD
   const createNotebook = ({ name, description = '', coverId = 'starry-rooftop', accentColor = '#8b5cf6', theme }) => {
+    const now = new Date().toISOString();
     const newNotebook = {
       id: uid('nb'),
       name: name.trim() || 'My Diary',
       description: description.trim(),
       coverId,
       accentColor,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
-    setState((prev) => ({
-      ...prev,
-      theme: theme || prev.theme,
-      notebooks: [newNotebook, ...prev.notebooks],
-    }));
+    setState((prev) => {
+      const next = {
+        ...prev,
+        theme: theme || prev.theme,
+        notebooks: [newNotebook, ...prev.notebooks],
+      };
+      const ops = [{ table: 'notebooks', action: 'upsert', row: toDbNotebook(newNotebook, userId) }];
+      if (theme && theme !== prev.theme) {
+        ops.push({ table: 'profiles', action: 'upsert', row: toDbProfile(next, userId) });
+      }
+      queueAndSync(ops, true);
+      return next;
+    });
     return newNotebook;
   };
 
   const updateNotebook = (id, updates) => {
-    setState((prev) => ({
-      ...prev,
-      notebooks: prev.notebooks.map((nb) =>
-        nb.id === id ? { ...nb, ...updates, updatedAt: new Date().toISOString() } : nb
-      ),
-    }));
+    setState((prev) => {
+      let updatedNb = null;
+      const notebooks = prev.notebooks.map((nb) => {
+        if (nb.id === id) {
+          updatedNb = { ...nb, ...updates, updatedAt: new Date().toISOString() };
+          return updatedNb;
+        }
+        return nb;
+      });
+      if (updatedNb) {
+        queueAndSync([{ table: 'notebooks', action: 'upsert', row: toDbNotebook(updatedNb, userId) }], true);
+      }
+      return { ...prev, notebooks };
+    });
   };
 
   const deleteNotebook = (id) => {
@@ -314,7 +572,7 @@ export function UniverseProvider({ children }) {
     relatedEntries.forEach((entry) => {
       (entry.decorations || []).forEach((dec) => {
         if (dec.type === 'photo' && dec.photoId) {
-          deletePhotoFromDb(dec.photoId);
+          deletePhotoFromDb(dec.photoId, userId);
         }
       });
     });
@@ -323,6 +581,11 @@ export function UniverseProvider({ children }) {
       notebooks: prev.notebooks.filter((nb) => nb.id !== id),
       entries: prev.entries.filter((e) => e.notebookId !== id),
     }));
+    const ops = [
+      ...relatedEntries.map((e) => ({ table: 'diary_entries', action: 'delete', match: { id: e.id } })),
+      { table: 'notebooks', action: 'delete', match: { id } },
+    ];
+    queueAndSync(ops, true);
   };
 
   // Diary Entries CRUD
@@ -334,28 +597,47 @@ export function UniverseProvider({ children }) {
       title: initial.title || '',
       content: initial.content || '',
       dateKey: initial.dateKey || getTodayKey(),
+      paperStyle: initial.paperStyle || 'lined',
+      fontStyle: initial.fontStyle || 'serif',
       createdAt: now,
       updatedAt: now,
       decorations: initial.decorations || [],
     };
-    setState((prev) => ({
-      ...prev,
-      entries: [newEntry, ...prev.entries],
-      notebooks: prev.notebooks.map((nb) =>
-        nb.id === notebookId ? { ...nb, updatedAt: now } : nb
-      ),
-    }));
+    setState((prev) => {
+      let updatedNb = null;
+      const notebooks = prev.notebooks.map((nb) => {
+        if (nb.id === notebookId) {
+          updatedNb = { ...nb, updatedAt: now };
+          return updatedNb;
+        }
+        return nb;
+      });
+      const ops = [{ table: 'diary_entries', action: 'upsert', row: toDbEntry(newEntry, userId) }];
+      if (updatedNb) {
+        ops.push({ table: 'notebooks', action: 'upsert', row: toDbNotebook(updatedNb, userId) });
+      }
+      queueAndSync(ops, true);
+      return { ...prev, entries: [newEntry, ...prev.entries], notebooks };
+    });
     return newEntry;
   };
 
   const updateEntry = (entryId, updates) => {
     const now = new Date().toISOString();
-    setState((prev) => ({
-      ...prev,
-      entries: prev.entries.map((e) =>
-        e.id === entryId ? { ...e, ...updates, updatedAt: now } : e
-      ),
-    }));
+    setState((prev) => {
+      let updatedEntry = null;
+      const entries = prev.entries.map((e) => {
+        if (e.id === entryId) {
+          updatedEntry = { ...e, ...updates, updatedAt: now };
+          return updatedEntry;
+        }
+        return e;
+      });
+      if (updatedEntry) {
+        queueAndSync([{ table: 'diary_entries', action: 'upsert', row: toDbEntry(updatedEntry, userId) }], false);
+      }
+      return { ...prev, entries };
+    });
   };
 
   const deleteEntry = (entryId) => {
@@ -363,7 +645,7 @@ export function UniverseProvider({ children }) {
     if (target) {
       (target.decorations || []).forEach((dec) => {
         if (dec.type === 'photo' && dec.photoId) {
-          deletePhotoFromDb(dec.photoId);
+          deletePhotoFromDb(dec.photoId, userId);
         }
       });
     }
@@ -371,41 +653,59 @@ export function UniverseProvider({ children }) {
       ...prev,
       entries: prev.entries.filter((e) => e.id !== entryId),
     }));
+    queueAndSync([{ table: 'diary_entries', action: 'delete', match: { id: entryId } }], true);
   };
 
   // Daily Recurring Tasks
   const addDailyTask = ({ title, category = 'General' }) => {
+    const now = new Date().toISOString();
     const task = {
       id: uid('dt'),
       title: title.trim(),
       category,
       completedDates: [],
-      createdAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
     setState((prev) => ({ ...prev, dailyTasks: [...prev.dailyTasks, task] }));
+    queueAndSync([{ table: 'tasks', action: 'upsert', row: toDbTask(task, 'daily', userId) }], true);
   };
 
   const toggleDailyTask = (id, dateKey = getTodayKey()) => {
-    setState((prev) => ({
-      ...prev,
-      dailyTasks: prev.dailyTasks.map((t) => {
+    setState((prev) => {
+      let updated = null;
+      const dailyTasks = prev.dailyTasks.map((t) => {
         if (t.id !== id) return t;
         const exists = t.completedDates.includes(dateKey);
-        return {
+        updated = {
           ...t,
-          completedDates: exists
-            ? t.completedDates.filter((d) => d !== dateKey)
-            : [...t.completedDates, dateKey],
+          completedDates: exists ? t.completedDates.filter((d) => d !== dateKey) : [...t.completedDates, dateKey],
+          updatedAt: new Date().toISOString(),
         };
-      }),
-    }));
+        return updated;
+      });
+      if (updated) {
+        queueAndSync([{ table: 'tasks', action: 'upsert', row: toDbTask(updated, 'daily', userId) }], true);
+      }
+      return { ...prev, dailyTasks };
+    });
   };
 
   const updateDailyTask = (id, updates) => {
-    setState((prev) => ({
-      ...prev,
-      dailyTasks: prev.dailyTasks.map((t) => (t.id === id ? { ...t, ...updates } : t)),
-    }));
+    setState((prev) => {
+      let updated = null;
+      const dailyTasks = prev.dailyTasks.map((t) => {
+        if (t.id === id) {
+          updated = { ...t, ...updates, updatedAt: new Date().toISOString() };
+          return updated;
+        }
+        return t;
+      });
+      if (updated) {
+        queueAndSync([{ table: 'tasks', action: 'upsert', row: toDbTask(updated, 'daily', userId) }], true);
+      }
+      return { ...prev, dailyTasks };
+    });
   };
 
   const deleteDailyTask = (id) => {
@@ -413,10 +713,12 @@ export function UniverseProvider({ children }) {
       ...prev,
       dailyTasks: prev.dailyTasks.filter((t) => t.id !== id),
     }));
+    queueAndSync([{ table: 'tasks', action: 'delete', match: { id } }], true);
   };
 
   // Normal One-Time Tasks
   const addNormalTask = ({ title, description = '', priority = 'Medium', dueDate = getTodayKey(), category = 'General' }) => {
+    const now = new Date().toISOString();
     const task = {
       id: uid('nt'),
       title: title.trim(),
@@ -426,27 +728,47 @@ export function UniverseProvider({ children }) {
       category,
       completed: false,
       completedAt: null,
-      createdAt: new Date().toISOString(),
+      checklist: [],
+      createdAt: now,
+      updatedAt: now,
     };
     setState((prev) => ({ ...prev, normalTasks: [task, ...prev.normalTasks] }));
+    queueAndSync([{ table: 'tasks', action: 'upsert', row: toDbTask(task, 'normal', userId) }], true);
   };
 
   const toggleNormalTask = (id) => {
-    setState((prev) => ({
-      ...prev,
-      normalTasks: prev.normalTasks.map((t) =>
-        t.id === id
-          ? { ...t, completed: !t.completed, completedAt: !t.completed ? new Date().toISOString() : null }
-          : t
-      ),
-    }));
+    setState((prev) => {
+      let updated = null;
+      const normalTasks = prev.normalTasks.map((t) => {
+        if (t.id === id) {
+          const now = new Date().toISOString();
+          updated = { ...t, completed: !t.completed, completedAt: !t.completed ? now : null, updatedAt: now };
+          return updated;
+        }
+        return t;
+      });
+      if (updated) {
+        queueAndSync([{ table: 'tasks', action: 'upsert', row: toDbTask(updated, 'normal', userId) }], true);
+      }
+      return { ...prev, normalTasks };
+    });
   };
 
   const updateNormalTask = (id, updates) => {
-    setState((prev) => ({
-      ...prev,
-      normalTasks: prev.normalTasks.map((t) => (t.id === id ? { ...t, ...updates } : t)),
-    }));
+    setState((prev) => {
+      let updated = null;
+      const normalTasks = prev.normalTasks.map((t) => {
+        if (t.id === id) {
+          updated = { ...t, ...updates, updatedAt: new Date().toISOString() };
+          return updated;
+        }
+        return t;
+      });
+      if (updated) {
+        queueAndSync([{ table: 'tasks', action: 'upsert', row: toDbTask(updated, 'normal', userId) }], true);
+      }
+      return { ...prev, normalTasks };
+    });
   };
 
   const deleteNormalTask = (id) => {
@@ -454,10 +776,12 @@ export function UniverseProvider({ children }) {
       ...prev,
       normalTasks: prev.normalTasks.filter((t) => t.id !== id),
     }));
+    queueAndSync([{ table: 'tasks', action: 'delete', match: { id } }], true);
   };
 
   // Tomorrow's Tasks
   const addTomorrowTask = ({ title, description = '', priority = 'Medium', category = 'General', checklist = [] }) => {
+    const now = new Date().toISOString();
     const task = {
       id: uid('tm'),
       title: title.trim(),
@@ -467,25 +791,45 @@ export function UniverseProvider({ children }) {
       completed: false,
       targetDate: getTomorrowKey(),
       checklist,
-      createdAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
     setState((prev) => ({ ...prev, tomorrowTasks: [task, ...prev.tomorrowTasks] }));
+    queueAndSync([{ table: 'tasks', action: 'upsert', row: toDbTask(task, 'tomorrow', userId) }], true);
   };
 
   const updateTomorrowTask = (id, updates) => {
-    setState((prev) => ({
-      ...prev,
-      tomorrowTasks: prev.tomorrowTasks.map((t) => (t.id === id ? { ...t, ...updates } : t)),
-    }));
+    setState((prev) => {
+      let updated = null;
+      const tomorrowTasks = prev.tomorrowTasks.map((t) => {
+        if (t.id === id) {
+          updated = { ...t, ...updates, updatedAt: new Date().toISOString() };
+          return updated;
+        }
+        return t;
+      });
+      if (updated) {
+        queueAndSync([{ table: 'tasks', action: 'upsert', row: toDbTask(updated, 'tomorrow', userId) }], true);
+      }
+      return { ...prev, tomorrowTasks };
+    });
   };
 
   const toggleTomorrowTask = (id) => {
-    setState((prev) => ({
-      ...prev,
-      tomorrowTasks: prev.tomorrowTasks.map((t) =>
-        t.id === id ? { ...t, completed: !t.completed } : t
-      ),
-    }));
+    setState((prev) => {
+      let updated = null;
+      const tomorrowTasks = prev.tomorrowTasks.map((t) => {
+        if (t.id === id) {
+          updated = { ...t, completed: !t.completed, updatedAt: new Date().toISOString() };
+          return updated;
+        }
+        return t;
+      });
+      if (updated) {
+        queueAndSync([{ table: 'tasks', action: 'upsert', row: toDbTask(updated, 'tomorrow', userId) }], true);
+      }
+      return { ...prev, tomorrowTasks };
+    });
   };
 
   const deleteTomorrowTask = (id) => {
@@ -493,6 +837,7 @@ export function UniverseProvider({ children }) {
       ...prev,
       tomorrowTasks: prev.tomorrowTasks.filter((t) => t.id !== id),
     }));
+    queueAndSync([{ table: 'tasks', action: 'delete', match: { id } }], true);
   };
 
   const moveIncompleteTodayToTomorrow = () => {
@@ -502,6 +847,7 @@ export function UniverseProvider({ children }) {
       const toMove = prev.normalTasks.filter((t) => !t.completed && (!t.dueDate || t.dueDate <= today));
       if (toMove.length === 0) return prev;
       const movedIds = new Set(toMove.map((t) => t.id));
+      const now = new Date().toISOString();
       const newTomorrow = toMove.map((t) => ({
         id: uid('tm'),
         title: t.title,
@@ -511,8 +857,14 @@ export function UniverseProvider({ children }) {
         completed: false,
         targetDate: tomorrow,
         checklist: Array.isArray(t.checklist) ? t.checklist : [],
-        createdAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       }));
+      const ops = [
+        ...toMove.map((t) => ({ table: 'tasks', action: 'delete', match: { id: t.id } })),
+        ...newTomorrow.map((tm) => ({ table: 'tasks', action: 'upsert', row: toDbTask(tm, 'tomorrow', userId) })),
+      ];
+      queueAndSync(ops, true);
       return {
         ...prev,
         normalTasks: prev.normalTasks.filter((t) => !movedIds.has(t.id)),
@@ -526,6 +878,7 @@ export function UniverseProvider({ children }) {
     setState((prev) => {
       const target = prev.normalTasks.find((t) => t.id === id);
       if (!target) return prev;
+      const now = new Date().toISOString();
       const moved = {
         id: uid('tm'),
         title: target.title,
@@ -535,8 +888,16 @@ export function UniverseProvider({ children }) {
         completed: false,
         targetDate: tomorrow,
         checklist: Array.isArray(target.checklist) ? target.checklist : [],
-        createdAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       };
+      queueAndSync(
+        [
+          { table: 'tasks', action: 'delete', match: { id } },
+          { table: 'tasks', action: 'upsert', row: toDbTask(moved, 'tomorrow', userId) },
+        ],
+        true
+      );
       return {
         ...prev,
         normalTasks: prev.normalTasks.filter((t) => t.id !== id),
@@ -547,31 +908,38 @@ export function UniverseProvider({ children }) {
 
   // Habits
   const addHabit = ({ name, icon = '✨', color = '#8b5cf6' }) => {
+    const now = new Date().toISOString();
     const habit = {
       id: uid('hab'),
       name: name.trim(),
       icon,
       color,
       completedDates: [],
-      createdAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
     setState((prev) => ({ ...prev, habits: [...prev.habits, habit] }));
+    queueAndSync([{ table: 'habits', action: 'upsert', row: toDbHabit(habit, userId) }], true);
   };
 
   const toggleHabitDate = (id, dateKey = getTodayKey()) => {
-    setState((prev) => ({
-      ...prev,
-      habits: prev.habits.map((h) => {
+    setState((prev) => {
+      let updated = null;
+      const habits = prev.habits.map((h) => {
         if (h.id !== id) return h;
         const has = h.completedDates.includes(dateKey);
-        return {
+        updated = {
           ...h,
-          completedDates: has
-            ? h.completedDates.filter((d) => d !== dateKey)
-            : [...h.completedDates, dateKey],
+          completedDates: has ? h.completedDates.filter((d) => d !== dateKey) : [...h.completedDates, dateKey],
+          updatedAt: new Date().toISOString(),
         };
-      }),
-    }));
+        return updated;
+      });
+      if (updated) {
+        queueAndSync([{ table: 'habits', action: 'upsert', row: toDbHabit(updated, userId) }], true);
+      }
+      return { ...prev, habits };
+    });
   };
 
   const deleteHabit = (id) => {
@@ -579,21 +947,22 @@ export function UniverseProvider({ children }) {
       ...prev,
       habits: prev.habits.filter((h) => h.id !== id),
     }));
+    queueAndSync([{ table: 'habits', action: 'delete', match: { id } }], true);
   };
 
   // Moods
   const setMoodForDate = (dateKey, mood, note = '') => {
+    const rec = { mood, note: note.trim(), updatedAt: new Date().toISOString() };
     setState((prev) => ({
       ...prev,
-      moods: {
-        ...prev.moods,
-        [dateKey]: { mood, note: note.trim(), updatedAt: new Date().toISOString() },
-      },
+      moods: { ...prev.moods, [dateKey]: rec },
     }));
+    queueAndSync([{ table: 'moods', action: 'upsert', row: toDbMood(dateKey, rec, userId) }], true);
   };
 
   // Goals
   const addGoal = ({ title, description = '', targetDate = '', category = 'Personal', progress = 0 }) => {
+    const now = new Date().toISOString();
     const goal = {
       id: uid('goal'),
       title: title.trim(),
@@ -601,16 +970,28 @@ export function UniverseProvider({ children }) {
       targetDate,
       category,
       progress: Number(progress) || 0,
-      createdAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
     setState((prev) => ({ ...prev, goals: [goal, ...prev.goals] }));
+    queueAndSync([{ table: 'goals', action: 'upsert', row: toDbGoal(goal, userId) }], true);
   };
 
   const updateGoal = (id, updates) => {
-    setState((prev) => ({
-      ...prev,
-      goals: prev.goals.map((g) => (g.id === id ? { ...g, ...updates } : g)),
-    }));
+    setState((prev) => {
+      let updated = null;
+      const goals = prev.goals.map((g) => {
+        if (g.id === id) {
+          updated = { ...g, ...updates, updatedAt: new Date().toISOString() };
+          return updated;
+        }
+        return g;
+      });
+      if (updated) {
+        queueAndSync([{ table: 'goals', action: 'upsert', row: toDbGoal(updated, userId) }], false);
+      }
+      return { ...prev, goals };
+    });
   };
 
   const deleteGoal = (id) => {
@@ -618,11 +999,12 @@ export function UniverseProvider({ children }) {
       ...prev,
       goals: prev.goals.filter((g) => g.id !== id),
     }));
+    queueAndSync([{ table: 'goals', action: 'delete', match: { id } }], true);
   };
 
   // Export / Import / Reset
   const exportData = async () => {
-    const photos = await getAllPhotosFromDb();
+    const photos = await getAllPhotosFromDb(userId);
     return JSON.stringify(
       {
         backupVersion: BACKUP_VERSION,
@@ -639,24 +1021,24 @@ export function UniverseProvider({ children }) {
     const { parsed } = validateBackupPayload(jsonString);
     const { __photos, backupVersion: _bv, exportedAt: _ea, ...rest } = parsed;
 
+    const base = buildInitialState(defaultDisplayName);
     const nextEntries = dedupeById(rest.entries);
     const candidateState = applyDateRollover({
-      ...initialState,
+      ...base,
       ...rest,
       hasOnboarded: typeof rest.hasOnboarded === 'boolean' ? rest.hasOnboarded : true,
       notebooks: dedupeById(rest.notebooks),
       entries: nextEntries,
-      dailyTasks: Array.isArray(rest.dailyTasks) ? dedupeById(rest.dailyTasks) : defaultDailyTasks,
+      dailyTasks: Array.isArray(rest.dailyTasks) ? dedupeById(rest.dailyTasks) : base.dailyTasks,
       normalTasks: dedupeById(rest.normalTasks),
       tomorrowTasks: dedupeById(rest.tomorrowTasks),
-      habits: Array.isArray(rest.habits) ? dedupeById(rest.habits) : defaultHabits,
-      goals: Array.isArray(rest.goals) ? dedupeById(rest.goals) : initialState.goals,
+      habits: Array.isArray(rest.habits) ? dedupeById(rest.habits) : base.habits,
+      goals: Array.isArray(rest.goals) ? dedupeById(rest.goals) : base.goals,
       moods: rest.moods && typeof rest.moods === 'object' && !Array.isArray(rest.moods) ? rest.moods : {},
     });
 
-    // 1. Restore imported photos first; if this fails, keep existing data intact
     if (__photos && typeof __photos === 'object') {
-      const photoRes = await restorePhotosToDb(__photos);
+      const photoRes = await restorePhotosToDb(__photos, userId);
       if (!photoRes.ok) {
         throw new Error(
           photoRes.isQuota
@@ -666,10 +1048,9 @@ export function UniverseProvider({ children }) {
       }
     }
 
-    // 2. Verify localStorage can accept the imported state before replacing React state
-    const lsCheck = persistStateToLocalStorage(candidateState);
+    const lsCheck = persistStateToLocalStorage(storageKey, candidateState);
     if (!lsCheck.ok) {
-      persistStateToLocalStorage(state);
+      persistStateToLocalStorage(storageKey, state);
       throw new Error(
         lsCheck.isQuota
           ? 'Backup is too large for browser localStorage. Your existing data was preserved.'
@@ -677,36 +1058,80 @@ export function UniverseProvider({ children }) {
       );
     }
 
-    // 3. Clean up orphaned old photos only AFTER successful import
     const oldPhotoIds = collectReferencedPhotoIds(state.entries);
     const newPhotoIds = collectReferencedPhotoIds(nextEntries);
     for (const oldId of oldPhotoIds) {
       if (!newPhotoIds.has(oldId)) {
-        await deletePhotoFromDb(oldId);
+        await deletePhotoFromDb(oldId, userId);
       }
     }
+
+    // Queue cloud deletions for removed records + upserts for imported records
+    const deleteOps = [
+      ...state.entries.filter((e) => !nextEntries.some((n) => n.id === e.id)).map((e) => ({ table: 'diary_entries', action: 'delete', match: { id: e.id } })),
+      ...state.notebooks.filter((nb) => !candidateState.notebooks.some((n) => n.id === nb.id)).map((nb) => ({ table: 'notebooks', action: 'delete', match: { id: nb.id } })),
+      ...state.dailyTasks.filter((t) => !candidateState.dailyTasks.some((n) => n.id === t.id)).map((t) => ({ table: 'tasks', action: 'delete', match: { id: t.id } })),
+      ...state.normalTasks.filter((t) => !candidateState.normalTasks.some((n) => n.id === t.id)).map((t) => ({ table: 'tasks', action: 'delete', match: { id: t.id } })),
+      ...state.tomorrowTasks.filter((t) => !candidateState.tomorrowTasks.some((n) => n.id === t.id)).map((t) => ({ table: 'tasks', action: 'delete', match: { id: t.id } })),
+      ...state.habits.filter((h) => !candidateState.habits.some((n) => n.id === h.id)).map((h) => ({ table: 'habits', action: 'delete', match: { id: h.id } })),
+      ...state.goals.filter((g) => !candidateState.goals.some((n) => n.id === g.id)).map((g) => ({ table: 'goals', action: 'delete', match: { id: g.id } })),
+    ];
+    const upsertOps = [
+      { table: 'profiles', action: 'upsert', row: toDbProfile(candidateState, userId) },
+      ...candidateState.notebooks.map((nb) => ({ table: 'notebooks', action: 'upsert', row: toDbNotebook(nb, userId) })),
+      ...candidateState.entries.map((e) => ({ table: 'diary_entries', action: 'upsert', row: toDbEntry(e, userId) })),
+      ...candidateState.dailyTasks.map((t) => ({ table: 'tasks', action: 'upsert', row: toDbTask(t, 'daily', userId) })),
+      ...candidateState.normalTasks.map((t) => ({ table: 'tasks', action: 'upsert', row: toDbTask(t, 'normal', userId) })),
+      ...candidateState.tomorrowTasks.map((t) => ({ table: 'tasks', action: 'upsert', row: toDbTask(t, 'tomorrow', userId) })),
+      ...candidateState.habits.map((h) => ({ table: 'habits', action: 'upsert', row: toDbHabit(h, userId) })),
+      ...candidateState.goals.map((g) => ({ table: 'goals', action: 'upsert', row: toDbGoal(g, userId) })),
+      ...Object.entries(candidateState.moods).map(([dk, rec]) => ({ table: 'moods', action: 'upsert', row: toDbMood(dk, rec, userId) })),
+    ];
 
     setLastSaveOk(true);
     setStorageError(null);
     setState(candidateState);
+    queueAndSync([...deleteOps, ...upsertOps], true);
   };
 
   const resetUniverse = async () => {
-    await clearAllPhotosFromDb();
+    const prev = stateRef.current;
+    await clearAllPhotosFromDb(userId);
     try {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(storageKey);
+      saveSyncQueue(userId, []);
     } catch {
       // ignore
     }
+
+    const fresh = buildInitialState(defaultDisplayName);
+    const ops = [
+      ...prev.entries.map((e) => ({ table: 'diary_entries', action: 'delete', match: { id: e.id } })),
+      ...prev.notebooks.map((nb) => ({ table: 'notebooks', action: 'delete', match: { id: nb.id } })),
+      ...[...prev.dailyTasks, ...prev.normalTasks, ...prev.tomorrowTasks].map((t) => ({ table: 'tasks', action: 'delete', match: { id: t.id } })),
+      ...prev.habits.map((h) => ({ table: 'habits', action: 'delete', match: { id: h.id } })),
+      ...prev.goals.map((g) => ({ table: 'goals', action: 'delete', match: { id: g.id } })),
+      ...Object.keys(prev.moods || {}).map((dk) => ({ table: 'moods', action: 'delete', match: { date_key: dk } })),
+      { table: 'profiles', action: 'upsert', row: toDbProfile(fresh, userId) },
+      ...fresh.dailyTasks.map((t) => ({ table: 'tasks', action: 'upsert', row: toDbTask(t, 'daily', userId) })),
+      ...fresh.habits.map((h) => ({ table: 'habits', action: 'upsert', row: toDbHabit(h, userId) })),
+      ...fresh.goals.map((g) => ({ table: 'goals', action: 'upsert', row: toDbGoal(g, userId) })),
+    ];
+
     setLastSaveOk(true);
     setStorageError(null);
-    setState({
-      ...initialState,
-      lastActiveDate: getTodayKey(),
-    });
+    setState(fresh);
+    queueAndSync(ops, true);
   };
 
-  // Computed Today Progress
+  // Flush pending queue before user signs out so no changes are lost
+  const flushBeforeSignOut = async () => {
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+    }
+    return syncNow();
+  };
+
   const todayStats = useMemo(() => {
     const today = getTodayKey();
     const dailyTotal = state.dailyTasks.length;
@@ -731,10 +1156,15 @@ export function UniverseProvider({ children }) {
   }, [state.dailyTasks, state.normalTasks]);
 
   const value = {
+    userId,
     state,
     todayStats,
     lastSaveOk,
     storageError,
+    syncStatus,
+    pendingSyncCount,
+    syncNow,
+    flushBeforeSignOut,
     reportStorageError,
     dismissStorageError,
     setTheme,
